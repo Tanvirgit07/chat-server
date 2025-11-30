@@ -6,6 +6,7 @@ const connectBD = require("./lib/dbconnection");
 const userRouter = require("./routers/userRoute");
 const messageRouter = require("./routers/mesageRouter");
 const { initSocket } = require("./lib/socketio");
+const callRouter = require("./routers/callRouter");
 
 const app = express();
 const server = http.createServer(app);
@@ -20,6 +21,7 @@ connectBD();
 // Routes
 app.use('/api/v1/user', userRouter);
 app.use('/api/v1/message', messageRouter);
+app.use('/api/v1/call', callRouter);
 
 // Socket init
 const { io } = initSocket(server); // initialize once
