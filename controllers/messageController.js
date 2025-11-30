@@ -84,8 +84,8 @@ const sendMessage = async (req, res, next) => {
     const receiverId = req.params.receiverId;
     const senderId = req.user._id;
 
-    // text না থাকলে media বা reply থাকতে হবে
-    if (!text?.trim() && !req.file && !req.files?.image && !req.files?.voice && !replyTo) {
+    // কোনো কন্টেন্ট না থাকলে এরর
+    if (!text?.trim() && !req.files?.image?.[0] && !req.files?.voice?.[0] && !replyTo) {
       return next(handleError(400, "Message content required"));
     }
 
@@ -93,39 +93,46 @@ const sendMessage = async (req, res, next) => {
     let voiceUrl = null;
     let messageType = "text";
 
-    // req.files থেকে image বা voice নাও, অথবা পুরানো req.file
+    // upload.fields() ব্যবহার করলে শুধু req.files থাকে
     const imageFile = req.files?.image?.[0];
     const voiceFile = req.files?.voice?.[0];
-    const file = imageFile || voiceFile || req.file;
 
-    if (file) {
+    // Image আছে কিনা চেক করো
+    if (imageFile) {
       try {
-        if (file.mimetype.startsWith('image/')) {
-          const result = await cloudinary.uploader.upload(file.path, { 
-            folder: "chat_images" 
-          });
-          imageUrl = result.secure_url;
-          messageType = "image";
-        } 
-        else if (file.mimetype.startsWith('audio/') || file.mimetype === 'video/webm') {
-          const result = await cloudinary.uploader.upload(file.path, {
-            resource_type: "video",
-            folder: "voice_messages"
-          });
-          voiceUrl = result.secure_url;
-          messageType = "voice";
-        }
-
-        // ফাইল ডিলিট করো
-        fs.unlink(file.path, (err) => {
-          if (err) console.log("Delete file error:", err);
+        const result = await cloudinary.uploader.upload(imageFile.path, { 
+          folder: "chat_images" 
         });
-      } catch (uploadErr) {
-        console.error("Cloudinary upload error:", uploadErr);
-        return next(handleError(500, "File upload failed"));
+        imageUrl = result.secure_url;
+        messageType = "image";
+
+        // ফাইল ডিলিট
+        fs.unlink(imageFile.path, (err) => err && console.log("Delete error:", err));
+      } catch (err) {
+        console.error("Image upload failed:", err);
+        return next(handleError(500, "Image upload failed"));
       }
     }
 
+    // Voice আছে কিনা চেক করো
+    else if (voiceFile) {
+      try {
+        const result = await cloudinary.uploader.upload(voiceFile.path, {
+          resource_type: "video",
+          folder: "voice_messages"
+        });
+        voiceUrl = result.secure_url;
+        messageType = "voice";
+
+        // ফাইল ডিলিট
+        fs.unlink(voiceFile.path, (err) => err && console.log("Delete error:", err));
+      } catch (err) {
+        console.error("Voice upload failed:", err);
+        return next(handleError(500, "Voice upload failed"));
+      }
+    }
+
+    // মেসেজ ডাটা তৈরি করো
     const messageData = {
       senderId,
       receiverId,
@@ -153,13 +160,14 @@ const sendMessage = async (req, res, next) => {
       receiverId: populatedMessage.receiverId.toString(),
     };
 
-    // Socket emit
+    // Socket emit (রিয়েলটাইম)
     const io = getIo();
     const userSocketMap = getUserSocketMap();
     const receiverSocketId = userSocketMap[receiverId];
 
     if (receiverSocketId) {
       io.to(receiverSocketId).emit("newMessage", messageToSend);
+      console.log("Realtime message sent to:", receiverId);
     }
 
     return res.json({ success: true, data: messageToSend });
